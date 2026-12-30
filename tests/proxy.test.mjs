@@ -2,7 +2,7 @@ import "./helpers/env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
-import { middleware } from "@/middleware";
+import { proxy as middleware } from "@/proxy";
 
 const HOST = "app.example.com";
 const req = (path, { method = "GET", headers = {} } = {}) =>
@@ -69,7 +69,7 @@ test("only /api/ paths are CSRF-checked", () => {
 
 test("an oversized request body is refused", () => {
   const res = middleware(
-    new NextRequest("http://localhost/api/user/import", { method: "POST", headers: { "content-length": String(30 * 1024 * 1024) } })
+    new NextRequest("http://localhost/api/user/import", { method: "POST", headers: { "content-length": String(11 * 1024 * 1024) } })
   );
   assert.equal(res.status, 413);
 });

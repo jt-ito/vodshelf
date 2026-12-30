@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: { login: string } }
+  props: { params: Promise<{ login: string }> }
 ) {
   const rate = checkRateLimit(req, {
     prefix: "twitch_vods",
@@ -25,7 +25,7 @@ export async function GET(
   }
 
   try {
-    const cleanLogin = sanitizeLogin(params.login);
+    const cleanLogin = sanitizeLogin((await props.params).login);
     if (!cleanLogin) {
       return NextResponse.json({ error: "Valid streamer login is required" }, { status: 400 });
     }

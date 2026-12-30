@@ -88,7 +88,7 @@ The app runs as a single Next.js process backed by a PostgreSQL database. No Red
 
 ### Prerequisites
 
-- Node.js 20+
+- Node.js 20.9+
 - npm
 - PostgreSQL 13+
 

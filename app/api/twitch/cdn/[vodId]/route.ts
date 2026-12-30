@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: { vodId: string } }
+  props: { params: Promise<{ vodId: string }> }
 ) {
   const rate = checkRateLimit(req, {
     prefix: "twitch_cdn",
@@ -23,7 +23,7 @@ export async function GET(
   }
 
   try {
-    const cleanVodId = sanitizeVodId(params.vodId);
+    const cleanVodId = sanitizeVodId((await props.params).vodId);
     if (!cleanVodId) {
       return NextResponse.json({ error: "Valid VOD ID is required" }, { status: 400 });
     }

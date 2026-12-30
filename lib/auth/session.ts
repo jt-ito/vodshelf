@@ -1,6 +1,5 @@
 import bcrypt from "bcryptjs";
 import { SignJWT, jwtVerify } from "jose";
-import { cookies } from "next/headers";
 import { NextRequest } from "next/server";
 import { getDb } from "@/lib/db";
 
@@ -78,20 +77,13 @@ export async function revokeUserSessions(userId: string): Promise<number> {
   return Number(res.rows[0]?.token_version ?? 1);
 }
 
-export async function getCurrentUser(req?: NextRequest): Promise<UserSession | null> {
-  let token: string | undefined;
-
-  if (req) {
-    token = req.cookies.get(COOKIE_NAME)?.value;
-    if (!token) {
-      const authHeader = req.headers.get("authorization");
-      if (authHeader && authHeader.startsWith("Bearer ")) {
-        token = authHeader.substring(7);
-      }
+export async function getCurrentUser(req: NextRequest): Promise<UserSession | null> {
+  let token = req.cookies.get(COOKIE_NAME)?.value;
+  if (!token) {
+    const authHeader = req.headers.get("authorization");
+    if (authHeader && authHeader.startsWith("Bearer ")) {
+      token = authHeader.substring(7);
     }
-  } else {
-    const cookieStore = cookies();
-    token = cookieStore.get(COOKIE_NAME)?.value;
   }
 
   if (!token) return null;

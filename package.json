@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "eslint .",
     "db:copy": "node scripts/sqlite-to-postgres.mjs",
     "test": "node --no-warnings --import ./tests/helpers/register-alias.mjs --test \"tests/**/*.test.mjs\""
   },
@@ -16,10 +16,10 @@
     "hls.js": "^1.5.17",
     "jose": "^5.9.6",
     "lucide-react": "^0.453.0",
-    "next": "^14.2.24",
+    "next": "^16.5.3",
     "pg": "^8.23.1",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "swr": "^2.5.1"
   },
   "devDependencies": {
@@ -27,13 +27,16 @@
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^20.17.0",
     "@types/pg": "^8.23.1",
-    "@types/react": "^18.3.11",
-    "@types/react-dom": "^18.3.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.5.4",
-    "eslint": "^8.57.1",
-    "eslint-config-next": "^14.2.35",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.5.3",
     "postcss": "^8.5.28",
     "tailwindcss": "^3.4.19",
     "typescript": "^5.6.3"
+  },
+  "engines": {
+    "node": ">=20.9.0"
   }
 }

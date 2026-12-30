@@ -21,9 +21,10 @@ const SECURITY_HEADERS: Record<string, string> = {
   "Content-Security-Policy": CSP_POLICY,
 };
 
-const MAX_BODY_BYTES = 20 * 1024 * 1024;
+// Next.js cuts bodies off at 10 MB when a proxy file is present, so refuse anything larger outright
+const MAX_BODY_BYTES = 10 * 1024 * 1024;
 
-export function middleware(req: NextRequest) {
+export function proxy(req: NextRequest) {
   const method = req.method.toUpperCase();
   const isStateChanging = ["POST", "PUT", "DELETE", "PATCH"].includes(method);
 

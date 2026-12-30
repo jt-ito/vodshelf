@@ -238,7 +238,7 @@ async function fetchAndCacheThumbnail(
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  props: { params: Promise<{ id: string }> }
 ) {
   // Rate limit thumbnail requests: 300 per minute per IP
   const rate = checkRateLimit(req, {
@@ -252,7 +252,7 @@ export async function GET(
   }
 
   try {
-    const rawId = params.id;
+    const rawId = (await props.params).id;
     // Sanitize ID: only alphanumeric and underscores
     const cleanId = rawId.replace(/[^a-zA-Z0-9_]/g, "");
     if (!cleanId) {
