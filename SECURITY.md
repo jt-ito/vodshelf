@@ -292,7 +292,7 @@ All API errors are processed through `handleApiError()` in `lib/security/errors.
 
 ### What Is Never Leaked to Clients
 
-- Database error messages or SQLite constraint details
+- Database error messages or constraint details
 - Stack traces
 - File paths or server internals
 - SQL query text
@@ -300,7 +300,7 @@ All API errors are processed through `handleApiError()` in `lib/security/errors.
 
 ### Database Constraint Handling
 
-Unique constraint violations (e.g., duplicate username on registration) are caught and translated to user-friendly messages like `"Username is already taken"` without revealing the underlying `SQLITE_CONSTRAINT` error.
+Unique constraint violations (e.g., duplicate username on registration) are caught and translated to user-friendly messages like `"Username is already taken"` without revealing the underlying database error.
 
 ---
 

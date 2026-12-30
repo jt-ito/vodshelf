@@ -3,7 +3,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { extractStreamId, getTwitchTrackerUrl } from "@/lib/twitch/tracker";
 import { getVideoLink } from "@/lib/twitch/links";
-import { matchTwitchTrackerStream } from "@/lib/twitch/tracker-resolver";
 
 test("extractStreamId prefers a confirmed TwitchTracker id, then streamId", () => {
   assert.equal(extractStreamId({ twitchTrackerStreamId: "123456789", streamId: "999999999" }), "123456789");
@@ -65,36 +64,4 @@ test("getVideoLink: unlisted streams link to their m3u8, decoding proxied urls",
 
 test("getVideoLink: non-numeric ids fall back to an m3u8 when present", () => {
   assert.equal(getVideoLink({ id: "abc", m3u8Url: "https://x.com/p.m3u8" }), "https://x.com/p.m3u8");
-});
-
-const T0 = Date.UTC(2026, 8, 1, 10, 0, 0);
-const streams = [
-  { streamId: "111", timestamp: T0, title: "Lots to do today", date: "d1" },
-  { streamId: "222", timestamp: T0 + 30 * 3600_000, title: "Lots to do today", date: "d2" },
-];
-
-test("matchTwitchTrackerStream: empty list gives null", () => {
-  assert.equal(matchTwitchTrackerStream([], { title: "x" }), null);
-});
-
-test("matchTwitchTrackerStream: a direct stream id wins", () => {
-  assert.equal(matchTwitchTrackerStream(streams, { streamId: "222" })?.streamId, "222");
-});
-
-test("matchTwitchTrackerStream: matches title within 6 hours and picks the right day", () => {
-  const item = { title: "Lots to do today", createdAt: new Date(T0 + 10 * 60_000).toISOString() };
-  assert.equal(matchTwitchTrackerStream(streams, item)?.streamId, "111");
-  const nextDay = { title: "Lots to do today", createdAt: new Date(T0 + 30 * 3600_000 + 60_000).toISOString() };
-  assert.equal(matchTwitchTrackerStream(streams, nextDay)?.streamId, "222");
-});
-
-test("matchTwitchTrackerStream: a stream far from the item's start time never matches", () => {
-  const item = { title: "Lots to do today", createdAt: new Date(T0 + 12 * 3600_000).toISOString() };
-  assert.equal(matchTwitchTrackerStream(streams, item), null);
-});
-
-test("matchTwitchTrackerStream: a renamed stream matches on a very close start time", () => {
-  const renamed = [{ streamId: "333", timestamp: T0, title: "", date: "d" }];
-  assert.equal(matchTwitchTrackerStream(renamed, { title: "Totally new title", startTime: new Date(T0 + 5 * 60_000).toISOString() })?.streamId, "333");
-  assert.equal(matchTwitchTrackerStream(renamed, { title: "Totally new title", startTime: new Date(T0 + 20 * 60_000).toISOString() }), null);
 });

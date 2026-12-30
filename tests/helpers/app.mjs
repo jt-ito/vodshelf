@@ -118,19 +118,17 @@ export function videoNode(id, login, extra = {}) {
 }
 
 /**
- * Fake Twitch GQL + VODVOD + TwitchTracker. Mutate `.state` between calls to change what upstream answers.
+ * Fake Twitch GQL + VODVOD. Mutate `.state` between calls to change what upstream answers.
  *   state.videos      : GQL video nodes (grouped by owner.login)
  *   state.liveLogins  : channels reported live
  *   state.twitchDown  : every Twitch request throws a network error
  *   state.delayMs     : every Twitch request takes this long to answer
  *   state.vodvod      : { status, body }
- *   state.tracker     : { status, html }
  */
 export function fakeUpstream(initial = {}) {
   const state = {
     videos: [], liveLogins: [], twitchDown: false,
     vodvod: { status: 200, body: [] },
-    tracker: { status: 403, html: "blocked" },
     ...initial,
   };
   const restore = mockFetch(async (url, init) => {
@@ -152,9 +150,6 @@ export function fakeUpstream(initial = {}) {
     if (url.includes("api.vodvod.top/channels/")) {
       return state.vodvod.status === 200 ? state.vodvod.body : new Response("err", { status: state.vodvod.status });
     }
-    if (url.includes("twitchtracker.com")) {
-      return new Response(state.tracker.html, { status: state.tracker.status });
-    }
     throw new Error(`unexpected request in test: ${url}`);
   });
   restore.state = state;
@@ -165,16 +160,7 @@ export function fakeUpstream(initial = {}) {
 /** Drops the in-memory upstream caches for a login so the next call must use the database snapshot or upstream. */
 export async function clearMemoryCaches(login) {
   const { serverCache } = await import("@/lib/cache/ttl-cache");
-  for (const key of [`gql:vods:${login}:30:head:ARCHIVE`, `indexer:unlisted:${login}`, `twitchtracker:streams:${login}`]) {
+  for (const key of [`gql:vods:${login}:30:head:ARCHIVE`, `indexer:unlisted:${login}`]) {
     serverCache.delete(key);
   }
-}
-
-/** A TwitchTracker /streams page in the obfuscated format the app decodes. rows: [{ date: "YYYY-MM-DD HH:mm", id, title }] */
-export function trackerPage(rows) {
-  const complicator = Object.fromEntries(rows.map((r) => [r.date, { id: r.id, games: [{ id: 1, name: "Chat" }] }]));
-  const b64 = (v) => Buffer.from(JSON.stringify(v)).toString("base64");
-  const meta = `${b64(complicator)}!${b64(["complicator"])}`;
-  const tr = rows.map((r) => `<tr><td data-order="${r.date}">d</td><td class="status x">${r.title}</td></tr>`).join("");
-  return `<html><meta id="ecs" content="${meta}"><table>${tr}</table></html>`;
 }

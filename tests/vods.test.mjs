@@ -1,4 +1,4 @@
-import { db, request, createUser, mockFetch, videoNode, trackerPage, count } from "./helpers/app.mjs";
+import { db, request, createUser, mockFetch, videoNode, count } from "./helpers/app.mjs";
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { GET as vodsRoute } from "@/app/api/twitch/vods/[login]/route";
@@ -22,7 +22,6 @@ function pagedTwitch(catalogue, { pageSize = 100, failOnPage = 0 } = {}) {
   let tower = 0;
   const state = { failOnPage };
   const restoreFetch = mockFetch((url, init) => {
-    if (url.startsWith("https://twitchtracker.com")) return new Response("blocked", { status: 403 });
     if (url.includes("vodvod")) return [];
     const body = JSON.parse(init.body);
     if (body.operationName !== "FilterableVideoTower_Videos") return { data: {} };
@@ -177,21 +176,6 @@ test("searching matches every word against titles and categories across the whol
   assert.equal(data.totalSearched, 3);
   assert.deepEqual((await json(await list(login, "?q=zelda"))).videos.map((v) => v.id), ["2"]); // category match
   assert.deepEqual((await json(await list(login, "?q=cooking%20zelda"))).videos, []); // all tokens must match
-});
-
-test("a listing links VODs to their TwitchTracker stream when it can be matched", async () => {
-  const login = uniq("ttlink");
-  const created = new Date(Date.now() - 2 * DAY);
-  const date = created.toISOString().slice(0, 16).replace("T", " ");
-  restore = mockFetch((url, init) => {
-    if (url.startsWith("https://twitchtracker.com")) return new Response(trackerPage([{ date, id: 12345678901, title: "Stream 1000" }]), { status: 200 });
-    if (url.includes("vodvod")) return [];
-    const body = JSON.parse(init.body);
-    return { data: { user: { id: "1", videos: { edges: [{ cursor: "c0", node: videoNode(1000, login, { createdAt: created.toISOString() }) }], pageInfo: { hasNextPage: false } } } } };
-  });
-  const [video] = (await json(await list(login))).videos;
-  assert.equal(video.twitchTrackerStreamId, "12345678901");
-  assert.equal(video.trackerUrl, `https://twitchtracker.com/${login}/streams/12345678901`);
 });
 
 test("a Twitch failure while listing is a clean 500 without internal details", async () => {

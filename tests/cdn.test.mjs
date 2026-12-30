@@ -22,7 +22,7 @@ function cdn({ okUrls = [], video } = {}) {
   return mockFetch((url, init) => {
     if (init?.method === "HEAD") return new Response(null, { status: okUrls.includes(url) ? 200 : 404 });
     if (url.startsWith("https://gql.twitch.tv")) return { data: { video: video === undefined ? null : video } };
-    return new Response("", { status: 404 }); // TwitchTracker scrape
+    return new Response("", { status: 404 });
   });
 }
 const gqlVideo = (id, extra = {}) => ({

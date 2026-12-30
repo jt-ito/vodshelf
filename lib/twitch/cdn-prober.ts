@@ -156,21 +156,6 @@ export async function recoverVodStreams(vodId: string): Promise<CdnRecoveryResul
       }
     }
 
-    // 2. If no storyboard found or not working, attempt TwitchTracker fallback (Method 3)
-    if (!confirmedDomain && streamerLogin) {
-      const ttResult = await scrapeTwitchTrackerStream(streamerLogin, cleanId);
-      if (ttResult && ttResult.vodSpecialId) {
-        vodSpecialId = ttResult.vodSpecialId;
-        title = ttResult.title || title;
-        durationSeconds = ttResult.durationSeconds || durationSeconds;
-        const domain = await probeCandidateDomains(vodSpecialId);
-        if (domain) {
-          confirmedDomain = domain;
-          method = "twitchtracker_fallback";
-        }
-      }
-    }
-
     // If still no confirmed domain, but we have vodSpecialId from storyboard, use it anyway so user can inspect
     const domainToUse = confirmedDomain || CLOUDFRONT_DOMAINS[0];
     const isAvailable = !!confirmedDomain;
@@ -216,41 +201,4 @@ export async function recoverVodStreams(vodId: string): Promise<CdnRecoveryResul
       sourceMethod: method,
     };
   });
-}
-
-/**
- * Scrapes stream metadata from TwitchTracker for a streamer to find historical stream IDs and timestamps.
- */
-export async function scrapeTwitchTrackerStream(
-  streamerLogin: string,
-  streamIdOrVodId: string
-): Promise<{ title?: string; durationSeconds?: number; vodSpecialId?: string } | null> {
-  try {
-    const url = `https://twitchtracker.com/${streamerLogin.toLowerCase()}/streams/${streamIdOrVodId}`;
-    const res = await fetch(url, {
-      headers: {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-      },
-      cache: "no-store",
-    });
-
-    if (!res.ok) return null;
-    const html = await res.text();
-
-    // Extract title
-    const titleMatch = html.match(/<title>([^<]+)<\/title>/i);
-    const title = titleMatch ? titleMatch[1].replace(/ - TwitchTracker.*/i, "").trim() : undefined;
-
-    // Look for stream timestamp or metadata
-    const timestampMatch = html.match(/data-timestamp="(\d+)"/i) || html.match(/"broadcast_id":"(\d+)"/i);
-    const broadcastId = timestampMatch ? timestampMatch[1] : streamIdOrVodId;
-
-    return {
-      title,
-      vodSpecialId: undefined, // Specific hash generation can be tested if needed
-    };
-  } catch (err) {
-    console.error("TwitchTracker query error:", err);
-    return null;
-  }
 }

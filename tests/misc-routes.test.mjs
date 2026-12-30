@@ -79,7 +79,7 @@ test("search ignores very short queries without calling Twitch", async () => {
 test("search returns at most 8 channels with cache headers", async () => {
   const q = uniq("searchterm");
   const items = Array.from({ length: 12 }, (_, i) => ({ id: String(i), login: `c${i}`, displayName: `C${i}`, profileImageURL: `https://x/${i}.png` }));
-  restore = mockFetch(() => ({ data: { searchFor: { channels: { items } } } }));
+  restore = mockFetch(() => ({ data: { searchUsers: { edges: items.map((node) => ({ node })) } } }));
   const res = await search(request(`/api/twitch/search?q=${q}`));
   const data = await json(res);
   assert.equal(data.channels.length, 8);
@@ -92,7 +92,16 @@ test("a failed search is not cached, so the next attempt can succeed", async () 
   restore = mockFetch(() => { throw new Error("twitch down"); });
   assert.deepEqual((await json(await search(request(`/api/twitch/search?q=${q}`)))).channels, []);
   restore();
-  restore = mockFetch(() => ({ data: { searchFor: { channels: { items: [{ id: "1", login: "found", displayName: "Found", profileImageURL: "" }] } } } }));
+  restore = mockFetch(() => ({ data: { searchUsers: { edges: [{ node: { login: "found", displayName: "Found", profileImageURL: "" } }] } } }));
+  assert.equal((await json(await search(request(`/api/twitch/search?q=${q}`)))).channels[0].login, "found");
+});
+
+test("an empty reply with no error is not cached as \"no matches\"", async () => {
+  const q = uniq("hollow");
+  restore = mockFetch(() => ({ data: {} }));
+  assert.deepEqual((await json(await search(request(`/api/twitch/search?q=${q}`)))).channels, []);
+  restore();
+  restore = mockFetch(() => ({ data: { searchUsers: { edges: [{ node: { login: "found", displayName: "Found", profileImageURL: "" } }] } } }));
   assert.equal((await json(await search(request(`/api/twitch/search?q=${q}`)))).channels[0].login, "found");
 });
 
@@ -136,7 +145,7 @@ test("tracker redirect: no login goes to the site root, a login without ids to i
   assert.equal(where(await redirect(`login=${uniq("plain")}`)).pathname.endsWith("/streams"), true);
 });
 
-test("tracker redirect: a numeric stream id is used directly when TwitchTracker cannot confirm it", async () => {
+test("tracker redirect: a numeric stream id is used directly without any outside request", async () => {
   restore = mockFetch(() => new Response("blocked", { status: 403 }));
   const login = uniq("direct");
   const res = await redirect(`login=${login}&streamId=12345678901`);

@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
+    "db:copy": "node scripts/sqlite-to-postgres.mjs",
     "test": "node --no-warnings --import ./tests/helpers/register-alias.mjs --test \"tests/**/*.test.mjs\""
   },
   "dependencies": {
@@ -16,13 +17,16 @@
     "jose": "^5.9.6",
     "lucide-react": "^0.453.0",
     "next": "^14.2.24",
+    "pg": "^8.23.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "swr": "^2.5.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.2.17",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^20.17.0",
+    "@types/pg": "^8.23.1",
     "@types/react": "^18.3.11",
     "@types/react-dom": "^18.3.1",
     "autoprefixer": "^10.5.4",

@@ -1,4 +1,6 @@
 import { serverCache } from "@/lib/cache/ttl-cache";
+import { extractStreamId } from "@/lib/twitch/tracker";
+import { recordTitle, savedTitles, savedTitleFor, latestTitle } from "@/lib/twitch/titles";
 import { isCircuitOpen, reportUpstreamFailure, reportUpstreamSuccess } from "@/lib/twitch/upstream-health";
 
 const GQL_URL = "https://gql.twitch.tv/gql";
@@ -237,6 +239,7 @@ export async function getLiveStreams(
           id
           title
           type
+          createdAt
           game {
             name
           }
@@ -263,6 +266,11 @@ export async function getLiveStreams(
             title: u.stream.title,
             gameName: u.stream.game?.name,
           };
+          if (u.stream.id && u.stream.title?.trim()) {
+            await recordTitle(loginLower, String(u.stream.id), u.stream.title, u.stream.createdAt).catch((err) =>
+              console.warn("Could not save a stream title:", err?.message ?? err)
+            );
+          }
         } else {
           result[loginLower] = {
             isLive: false,
@@ -290,10 +298,9 @@ export async function searchChannels(queryText: string): Promise<Array<{ login: 
   const results = await serverCache.fetchOrGet<Array<{ login: string; displayName: string; avatar: string }> | null>(`gql:search:${cleanQuery}`, 600_000, async () => {
     const query = `
       query SearchChannels($query: String!) {
-        searchFor(userQuery: $query, platform: "web") {
-          channels {
-            items {
-              id
+        searchUsers(userQuery: $query, first: 8) {
+          edges {
+            node {
               login
               displayName
               profileImageURL(width: 70)
@@ -304,9 +311,11 @@ export async function searchChannels(queryText: string): Promise<Array<{ login: 
     `;
 
     try {
-      const data = await twitchGqlFetch<{ searchFor: any }>(query, { query: cleanQuery });
-      const items = data.searchFor?.channels?.items || [];
-      return items.slice(0, 8).map((c: any) => ({
+      const data = await twitchGqlFetch<{ searchUsers: any }>(query, { query: cleanQuery });
+      // Twitch can drop a field and report no error; that is a failure, not "no matches"
+      const edges = data.searchUsers?.edges;
+      if (!edges) throw new Error("Twitch returned no search results field");
+      return edges.slice(0, 8).map(({ node: c }: any) => ({
         login: c.login,
         displayName: c.displayName,
         avatar: c.profileImageURL,
@@ -523,7 +532,7 @@ export async function getAllChannelVods(
 }
 
 /**
- * Searches across all channel VODs by matching tokens against title and game/category name.
+ * Searches across all channel VODs by matching tokens against title (original or newer) and game/category name.
  */
 export async function searchChannelVods(
   login: string,
@@ -542,13 +551,14 @@ export async function searchChannelVods(
   // Tokenize search query words
   const tokens = cleanQuery.split(/\s+/).filter(Boolean);
 
-  const matched = allVideos.filter((video) => {
-    const titleLower = (video.title || "").toLowerCase();
-    const gameLower = (video.game?.name || "").toLowerCase();
-    const searchableText = `${titleLower} ${gameLower}`;
+  const saved = await savedTitles([login]);
+  const matched = allVideos.flatMap((video) => {
+    // Copies only: the list is cached and must keep Twitch's own title
+    const title = latestTitle(video.title, savedTitleFor(saved, { streamId: extractStreamId(video), createdAt: video.createdAt }));
+    const searchableText = `${video.title || ""} ${title || ""} ${video.game?.name || ""}`.toLowerCase();
 
-    // Every token must appear in the video's title or game
-    return tokens.every((token) => searchableText.includes(token));
+    // Every token must appear in one of the titles or the game
+    return tokens.every((token) => searchableText.includes(token)) ? [{ ...video, title }] : [];
   });
 
   return {

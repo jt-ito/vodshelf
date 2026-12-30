@@ -87,7 +87,7 @@ export async function POST(req: NextRequest) {
       sql: `INSERT INTO favorite_categories (id, user_id, category_name, box_art_url)
             VALUES (?, ?, ?, ?)
             ON CONFLICT(user_id, category_name) DO UPDATE SET
-              box_art_url = COALESCE(excluded.box_art_url, box_art_url)`,
+              box_art_url = COALESCE(excluded.box_art_url, favorite_categories.box_art_url)`,
       // NULL (not "") so the COALESCE above keeps existing art when a re-favorite sends none
       args: [id, user.id, cleanCategory, cleanBoxArt || null],
     });

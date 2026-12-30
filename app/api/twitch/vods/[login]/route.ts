@@ -5,8 +5,8 @@ import { sanitizeLogin, sanitizeNumber } from "@/lib/security/sanitize";
 import { attachWatchStatusToVods } from "@/lib/watch/merge";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import { handleApiError, rateLimitExceededResponse } from "@/lib/security/errors";
+import { savedTitles, savedTitleFor, latestTitle } from "@/lib/twitch/titles";
 import { extractStreamId } from "@/lib/twitch/tracker";
-import { getTwitchTrackerStreams, matchTwitchTrackerStream } from "@/lib/twitch/tracker-resolver";
 
 export const dynamic = "force-dynamic";
 
@@ -42,11 +42,11 @@ export async function GET(
     let rawVideos: TwitchVodItem[] = [];
     let responseMetadata: Record<string, any> = {};
 
-    const [vodResult, ttStreams] = await Promise.all([
+    const [vodResult, titles] = await Promise.all([
       q
         ? searchChannelVods(cleanLogin, q, { broadcastType: type })
         : getChannelVods(cleanLogin, { first, after, broadcastType: type }),
-      getTwitchTrackerStreams(cleanLogin).catch(() => []),
+      savedTitles([cleanLogin]),
     ]);
 
     if (q) {
@@ -68,27 +68,21 @@ export async function GET(
       };
     }
 
-    // Attach verified TwitchTracker stream IDs and URLs to each video
-    rawVideos.forEach((v) => {
-      const extractedSid = extractStreamId(v);
-      const ttMatch = matchTwitchTrackerStream(ttStreams, v);
-      const finalStreamId = ttMatch?.streamId || extractedSid || (v as any).streamId;
-      if (finalStreamId) {
-        (v as any).streamId = finalStreamId;
-      }
-      if (ttMatch?.streamId) {
-        (v as any).twitchTrackerStreamId = ttMatch.streamId;
-        (v as any).trackerUrl = `https://twitchtracker.com/${encodeURIComponent(cleanLogin)}/streams/${encodeURIComponent(
-          ttMatch.streamId
-        )}`;
-      }
+    // Copies, not edits: the list is cached and must keep Twitch's own titles for search
+    const videos = rawVideos.map((v) => {
+      const streamId = extractStreamId(v) || (v as any).streamId;
+      return {
+        ...v,
+        ...(streamId ? { streamId } : {}),
+        title: latestTitle(v.title, savedTitleFor(titles, { streamId, createdAt: v.createdAt })),
+      };
     });
 
     // Row-Level Security: attach watch progress only for the authenticated user
     const currentUser = await getCurrentUser(req);
     const videosWithWatch = currentUser
-      ? await attachWatchStatusToVods(currentUser.id, rawVideos)
-      : rawVideos.map((v) => ({
+      ? await attachWatchStatusToVods(currentUser.id, videos)
+      : videos.map((v) => ({
           ...v,
           watchStatus: {
             isWatched: false,

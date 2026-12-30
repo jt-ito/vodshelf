@@ -3,6 +3,8 @@ import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { GET, POST } from "@/app/api/streamers/feed/route";
 import { resetUpstreamHealth } from "@/lib/twitch/upstream-health";
+import { recordTitle } from "@/lib/twitch/titles";
+import { searchChannelVods } from "@/lib/twitch/gql";
 
 const json = (res) => res.json();
 const feed = (cookie) => GET(request("/api/streamers/feed", { cookie }));
@@ -261,4 +263,20 @@ test("the feed filter preference is validated and persisted", async () => {
   const s = login();
   await pin(u, s);
   assert.equal((await json(await feed(u.cookie))).feedFilter, "unwatched");
+});
+
+// --- Saved titles ---
+test("a broadcast retitled while live keeps the newer title, and search finds it by either title", async () => {
+  const s = login();
+  const v = videoNode(601, s, { title: "Old title from yesterday" });
+  upstream = fakeUpstream({ videos: [v] });
+  const u = await createUser();
+  await pin(u, s);
+  await recordTitle(s, "98765432100", "Title set an hour in", v.createdAt);
+
+  assert.equal((await json(await feed(u.cookie))).videos[0].title, "Title set an hour in");
+  for (const q of ["hour in", "yesterday"]) {
+    const found = await searchChannelVods(s, q);
+    assert.deepEqual(found.videos.map((x) => x.title), ["Title set an hour in"], q);
+  }
 });

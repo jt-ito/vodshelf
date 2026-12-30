@@ -89,7 +89,7 @@ export default function FeedView({
   const [selectedVodIds, setSelectedVodIds] = useState<Set<string>>(new Set());
   const [isBulkUpdating, setIsBulkUpdating] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  // Upstream services (Twitch / VODVOD / TwitchTracker) that are currently failing, and how old the data shown is
+  // Upstream services (Twitch / VODVOD) that are currently failing, and how old the data shown is
   const [outages, setOutages] = useState<Outage[]>([]);
   const [dataAsOf, setDataAsOf] = useState<number | null>(null);
   const announcedOutagesRef = useRef("");
@@ -120,7 +120,12 @@ export default function FeedView({
     if (staleTimerRef.current) clearTimeout(staleTimerRef.current);
   }, []);
 
+  // Only the newest load may change the screen: on a fresh page load the effect below runs twice (signed-out, then
+  // signed-in once the saved session is restored), and the older answer must not land on top of the newer one.
+  const loadIdRef = useRef(0);
+
   const loadFeed = async (silent = false) => {
+    const myLoad = ++loadIdRef.current;
     const loadStartedAt = Date.now();
     // Stale-while-revalidate: paint the last known feed instantly, then refresh behind it
     let showedCache = false;
@@ -139,13 +144,11 @@ export default function FeedView({
       const res = await fetch("/api/streamers/feed");
       if (res.ok) {
         const data = await res.json();
+        if (myLoad !== loadIdRef.current) return; // a newer load took over
 
         // Tell the user when a source is down (once per change) instead of letting the feed silently go stale
-        // TwitchTracker is an optional extra (and is often blocked from home connections): it never shows up here
-        const currentOutages: Outage[] = (Array.isArray(data.outages) ? (data.outages as Outage[]) : []).filter(
-          (o) => o.name !== "twitchtracker"
-        );
-        // Toast only for real outages; a merely unstable optional source (TwitchTracker flaps) just shows the chip
+        const currentOutages: Outage[] = Array.isArray(data.outages) ? data.outages : [];
+        // Toast only for real outages; a merely unstable source just shows the chip
         const notable = currentOutages.filter((o) => o.state === "down");
         const outageKey = notable.map((o) => `${o.name}:${o.state}`).join("|");
         const savedNote =
@@ -215,8 +218,10 @@ export default function FeedView({
         showToast(showedCache ? "Couldn't refresh your feed. Showing saved data." : "Couldn't load your feed.", "error");
       }
     } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
+      if (myLoad === loadIdRef.current) {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
     }
   };
 
@@ -227,12 +232,12 @@ export default function FeedView({
     loadFeed();
   }, [isLoggedIn]);
 
-  // Deliberate actions (not scrolling or hovering) mean the user is using the page and must not have cards move
+  // Deliberate actions (clicks and keys, not scrolling or hovering) mean the user is using the page and must not have cards move
   useEffect(() => {
     const markActed = () => {
       userActedRef.current = true;
     };
-    const events = ["pointerdown", "keydown", "touchstart"] as const;
+    const events = ["click", "keydown"] as const;
     events.forEach((e) => window.addEventListener(e, markActed, { passive: true }));
     return () => events.forEach((e) => window.removeEventListener(e, markActed));
   }, []);

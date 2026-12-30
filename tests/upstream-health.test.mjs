@@ -37,9 +37,9 @@ test("a success resets the failure count", () => {
 });
 
 test("the circuit opens after repeated failures, then lets a probe through after the cooldown", () => {
-  for (let i = 0; i < DOWN_AFTER_FAILURES; i++) reportUpstreamFailure("twitchtracker", "HTTP 403", 5000);
-  assert.equal(isCircuitOpen("twitchtracker", 5000 + CIRCUIT_COOLDOWN_MS - 1), true);
-  assert.equal(isCircuitOpen("twitchtracker", 5000 + CIRCUIT_COOLDOWN_MS + 1), false);
+  for (let i = 0; i < DOWN_AFTER_FAILURES; i++) reportUpstreamFailure("vodvod", "HTTP 403", 5000);
+  assert.equal(isCircuitOpen("vodvod", 5000 + CIRCUIT_COOLDOWN_MS - 1), true);
+  assert.equal(isCircuitOpen("vodvod", 5000 + CIRCUIT_COOLDOWN_MS + 1), false);
 });
 
 test("the circuit stays closed below the failure threshold", () => {

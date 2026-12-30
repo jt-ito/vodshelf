@@ -75,12 +75,12 @@ export async function POST(req: NextRequest) {
           const watchedFlag = isWatched ? 1 : 0;
           return {
             sql: `INSERT INTO watch_status (id, user_id, vod_id, streamer_login, is_watched, progress_seconds, total_seconds, last_watched_at)
-                  VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, utc_now())
                   ON CONFLICT(user_id, vod_id) DO UPDATE SET
                     is_watched = excluded.is_watched,
                     progress_seconds = excluded.progress_seconds,
-                    total_seconds = COALESCE(excluded.total_seconds, total_seconds),
-                    last_watched_at = CURRENT_TIMESTAMP`,
+                    total_seconds = COALESCE(excluded.total_seconds, watch_status.total_seconds),
+                    last_watched_at = utc_now()`,
             args: [
               id,
               user.id,
@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
             ],
           };
         });
-        await db.batch(batchStatements, "write");
+        await db.batch(batchStatements);
       }
 
       logger.info("Bulk watch status updated for all channel VODs", {
@@ -146,12 +146,12 @@ export async function POST(req: NextRequest) {
 
       return {
         sql: `INSERT INTO watch_status (id, user_id, vod_id, streamer_login, is_watched, progress_seconds, total_seconds, last_watched_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+              VALUES (?, ?, ?, ?, ?, ?, ?, utc_now())
               ON CONFLICT(user_id, vod_id) DO UPDATE SET
                 is_watched = excluded.is_watched,
                 progress_seconds = excluded.progress_seconds,
-                total_seconds = COALESCE(excluded.total_seconds, total_seconds),
-                last_watched_at = CURRENT_TIMESTAMP`,
+                total_seconds = COALESCE(excluded.total_seconds, watch_status.total_seconds),
+                last_watched_at = utc_now()`,
         args: [
           id,
           user.id,
@@ -164,7 +164,7 @@ export async function POST(req: NextRequest) {
       };
     });
 
-    await db.batch(batchStatements, "write");
+    await db.batch(batchStatements);
 
     logger.info("Bulk watch status updated", {
       userId: user.id,

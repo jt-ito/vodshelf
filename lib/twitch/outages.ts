@@ -1,6 +1,6 @@
 // Client-safe types and helpers describing upstream outages (no server-only imports).
 
-export type UpstreamName = "twitch" | "vodvod" | "twitchtracker";
+export type UpstreamName = "twitch" | "vodvod";
 export type UpstreamState = "ok" | "degraded" | "down";
 
 export interface Outage {

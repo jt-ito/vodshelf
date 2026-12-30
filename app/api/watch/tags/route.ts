@@ -87,7 +87,7 @@ export async function POST(req: NextRequest) {
     const db = getDb();
 
     await db.execute({
-      sql: "INSERT OR IGNORE INTO vod_tags (id, user_id, vod_id, tag) VALUES (?, ?, ?, ?)",
+      sql: "INSERT INTO vod_tags (id, user_id, vod_id, tag) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
       args: [id, currentUser.id, vodId, tag],
     });
 

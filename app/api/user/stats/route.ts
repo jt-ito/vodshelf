@@ -58,7 +58,7 @@ export async function GET(req: NextRequest) {
         FROM watch_status w
         LEFT JOIN pinned_streamers p ON p.user_id = w.user_id AND p.streamer_login = w.streamer_login
         WHERE w.user_id = ? AND w.streamer_login IS NOT NULL AND w.streamer_login != ''
-        GROUP BY w.streamer_login
+        GROUP BY w.streamer_login, p.streamer_display_name, p.streamer_avatar_url
         ORDER BY seconds_watched DESC
         LIMIT 15
       `,

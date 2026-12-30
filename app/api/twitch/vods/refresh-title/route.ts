@@ -4,7 +4,7 @@ import { sanitizeVodId, sanitizeLogin, sanitizeText } from "@/lib/security/sanit
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import { handleApiError, rateLimitExceededResponse } from "@/lib/security/errors";
 import { logger } from "@/lib/logger";
-import { getTwitchTrackerStreams, matchTwitchTrackerStream } from "@/lib/twitch/tracker-resolver";
+import { savedTitles, savedTitleFor } from "@/lib/twitch/titles";
 
 export const dynamic = "force-dynamic";
 
@@ -38,36 +38,6 @@ interface GqlVideoResponse {
       } | null;
     } | null;
   } | null;
-}
-
-/**
- * Looks up the latest title TwitchTracker has for this exact broadcast (matched by stream id /
- * start time), not just the channel's most recent stream. Returns available=false when the
- * tracker returned no data at all (e.g. blocked by Cloudflare), so callers can say so honestly.
- */
-async function lookupTrackerTitle(
-  login: string,
-  item: { createdAt?: string; title?: string }
-): Promise<{ title: string | null; available: boolean }> {
-  const streams = await getTwitchTrackerStreams(login);
-  if (streams.length === 0) return { title: null, available: false };
-
-  let match = matchTwitchTrackerStream(streams, item);
-
-  // A streamer who rewrites the title mid-stream leaves nothing for the title matcher to latch onto.
-  // For a title refresh a broadcast that started within 10 minutes of the VOD is the same broadcast.
-  if (!match && item.createdAt) {
-    const start = Date.parse(item.createdAt);
-    let bestDiff = 10 * 60_000;
-    for (const s of streams) {
-      const diff = Math.abs(s.timestamp - start);
-      if (diff <= bestDiff) {
-        bestDiff = diff;
-        match = s;
-      }
-    }
-  }
-  return { title: match?.title?.trim() || null, available: true };
 }
 
 export async function GET(req: NextRequest) {
@@ -130,17 +100,6 @@ export async function GET(req: NextRequest) {
     const video = gqlData?.video;
 
     if (!video) {
-      // If video node not found directly, attempt TwitchTracker fallback if login provided
-      if (streamerLogin) {
-        const tracker = await lookupTrackerTitle(streamerLogin, { title: currentTitle });
-        if (tracker.title && tracker.title !== currentTitle) {
-          return NextResponse.json({
-            title: tracker.title,
-            updated: true,
-            source: "twitchtracker",
-          });
-        }
-      }
       return NextResponse.json({ error: "VOD metadata not found" }, { status: 404 });
     }
 
@@ -149,12 +108,15 @@ export async function GET(req: NextRequest) {
     const broadcastSettingsTitle = (video.owner?.broadcastSettings?.title || "").trim();
     const gameName = video.game?.name || video.owner?.broadcastSettings?.game?.name || "";
 
+    const login = streamerLogin || video.owner?.login;
+    const savedTitle = login ? savedTitleFor(await savedTitles([login]), { createdAt: video.createdAt }) : null;
+
     // Determine latest candidate title
     // Priority order:
     // 1. Live stream active title (if currently streaming this broadcast)
-    // 2. BroadcastSettings updated title (streamers update this mid-stream via OBS / Stream Manager)
-    // 3. Fresh VOD node title on Twitch
-    // 4. TwitchTracker fallback
+    // 2. The title we saved while this broadcast was live
+    // 3. BroadcastSettings updated title (streamers update this mid-stream via OBS / Stream Manager)
+    // 4. Fresh VOD node title on Twitch
     let candidateTitle = vodTitle;
     let source = "twitch_vod";
 
@@ -166,25 +128,15 @@ export async function GET(req: NextRequest) {
     if (liveStreamTitle && isRecentOrOngoing) {
       candidateTitle = liveStreamTitle;
       source = "twitch_live_stream";
+    } else if (savedTitle) {
+      candidateTitle = savedTitle;
+      source = "saved_title";
     } else if (broadcastSettingsTitle && isRecentOrOngoing && broadcastSettingsTitle !== vodTitle) {
       candidateTitle = broadcastSettingsTitle;
       source = "twitch_broadcast_settings";
     } else if (vodTitle && vodTitle !== currentTitle) {
       candidateTitle = vodTitle;
       source = "twitch_vod_updated";
-    }
-
-    // Twitch only exposes the title a VOD started with. If it matches what we already show, ask
-    // TwitchTracker (which records mid-stream title changes) for this specific broadcast.
-    let trackerAvailable: boolean | null = null;
-    const streamerForTracker = streamerLogin || video.owner?.login;
-    if (candidateTitle === currentTitle && streamerForTracker) {
-      const tracker = await lookupTrackerTitle(streamerForTracker, { createdAt: video.createdAt, title: currentTitle });
-      trackerAvailable = tracker.available;
-      if (tracker.title && tracker.title !== currentTitle) {
-        candidateTitle = tracker.title;
-        source = "twitchtracker";
-      }
     }
 
     const hasUpdated = Boolean(candidateTitle && candidateTitle !== currentTitle);
@@ -203,12 +155,7 @@ export async function GET(req: NextRequest) {
       updated: hasUpdated,
       source,
       gameName,
-      trackerAvailable,
-      message: hasUpdated
-        ? `Stream title updated to "${candidateTitle}"`
-        : trackerAvailable === false
-        ? "No newer title found. TwitchTracker couldn't be reached to check for mid-stream title changes."
-        : "Stream title is already up to date.",
+      message: hasUpdated ? `Stream title updated to "${candidateTitle}"` : "Stream title is already up to date.",
     });
   } catch (err: any) {
     return handleApiError("twitch/vods/refresh-title", err, "Failed to refresh stream title");

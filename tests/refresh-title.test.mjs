@@ -1,8 +1,9 @@
-import { request, mockFetch, trackerPage } from "./helpers/app.mjs";
+import { request, mockFetch } from "./helpers/app.mjs";
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { GET } from "@/app/api/twitch/vods/refresh-title/route";
 import { resetUpstreamHealth } from "@/lib/twitch/upstream-health";
+import { recordTitle } from "@/lib/twitch/titles";
 
 let restore = () => {};
 beforeEach(() => resetUpstreamHealth());
@@ -20,15 +21,8 @@ const video = (over = {}, owner = {}) => ({
   ...over,
 });
 
-/** Fake Twitch (video lookup) + TwitchTracker. trackerRows null means TwitchTracker blocks us. */
-function upstream({ vid, trackerRows = null }) {
-  return mockFetch((url, init) => {
-    if (url.startsWith("https://twitchtracker.com")) {
-      return trackerRows ? new Response(trackerPage(trackerRows), { status: 200 }) : new Response("Just a moment...", { status: 403 });
-    }
-    return { data: { video: vid } };
-  });
-}
+/** Fake Twitch video lookup. */
+const upstream = ({ vid }) => mockFetch(() => ({ data: { video: vid } }));
 const refresh = (qs) => GET(request(`/api/twitch/vods/refresh-title?${qs}`));
 const q = (login, current = OLD_TITLE) => `vodId=555000111&streamerLogin=${login}&currentTitle=${encodeURIComponent(current)}`;
 const json = (res) => res.json();
@@ -57,44 +51,30 @@ test("if Twitch's VOD title differs from what is shown, that is the update", asy
   assert.deepEqual([data.updated, data.title, data.source], [true, "Edited on Twitch", "twitch_vod_updated"]);
 });
 
-test("an older VOD with an unchanged title asks TwitchTracker, and uses its newer title for the matching broadcast", async () => {
+test("an older VOD uses the title saved while that broadcast was live", async () => {
   const vid = video();
-  const date = new Date(vid.createdAt).toISOString().slice(0, 16).replace("T", " ");
-  restore = upstream({ vid, trackerRows: [
-    { date, id: 12345678901, title: "MAKING MOONCAKES TODAY COME NOW!!" },
-    { date: "2020-01-01 00:00", id: 12345678902, title: "Unrelated ancient stream" },
-  ] });
-  const data = await json(await refresh(q(uniq("tracker"))));
-  assert.deepEqual([data.updated, data.title, data.source, data.trackerAvailable], [true, "MAKING MOONCAKES TODAY COME NOW!!", "twitchtracker", true]);
+  const login = uniq("saved");
+  await recordTitle(login, "12345678901", "MAKING MOONCAKES TODAY COME NOW!!", vid.createdAt);
+  restore = upstream({ vid });
+  const data = await json(await refresh(q(login)));
+  assert.deepEqual([data.updated, data.title, data.source], [true, "MAKING MOONCAKES TODAY COME NOW!!", "saved_title"]);
+  // already showing it: the VOD's original title must not come back
+  const again = await json(await refresh(q(login, "MAKING MOONCAKES TODAY COME NOW!!")));
+  assert.deepEqual([again.updated, again.title], [false, "MAKING MOONCAKES TODAY COME NOW!!"]);
 });
 
-test("TwitchTracker's title for a different broadcast is never applied", async () => {
-  const vid = video();
-  restore = upstream({ vid, trackerRows: [{ date: "2020-01-01 00:00", id: 12345678902, title: "Some other stream entirely" }] });
-  const data = await json(await refresh(q(uniq("othertt"))));
-  assert.equal(data.updated, false);
-  assert.equal(data.title, OLD_TITLE);
-  assert.equal(data.trackerAvailable, true);
+test("a title saved for a different broadcast is never applied", async () => {
+  const login = uniq("otherstream");
+  await recordTitle(login, "12345678902", "Some other stream entirely", "2020-01-01T00:00:00Z");
+  restore = upstream({ vid: video() });
+  const data = await json(await refresh(q(login)));
+  assert.deepEqual([data.updated, data.title], [false, OLD_TITLE]);
   assert.match(data.message, /already up to date/);
 });
 
-test("when TwitchTracker cannot be reached the answer says so instead of claiming the title is current", async () => {
-  restore = upstream({ vid: video(), trackerRows: null });
-  const data = await json(await refresh(q(uniq("blocked"))));
-  assert.equal(data.updated, false);
-  assert.equal(data.trackerAvailable, false);
-  assert.match(data.message, /TwitchTracker couldn't be reached/);
-  assert.doesNotMatch(data.message, /already up to date/);
-});
-
-test("when Twitch has no such VOD the creator's TwitchTracker history is the only source", async () => {
-  restore = upstream({ vid: null, trackerRows: null });
+test("a VOD Twitch no longer has is a 404", async () => {
+  restore = upstream({ vid: null });
   assert.equal((await refresh(q(uniq("gone")))).status, 404);
-  restore();
-
-  const login = uniq("gone2");
-  restore = upstream({ vid: null, trackerRows: [{ date: "2026-09-01 10:00", id: 12345678903, title: OLD_TITLE }] });
-  assert.equal((await refresh(q(login))).status, 404); // nothing newer to offer
 });
 
 test("a Twitch failure is a clean error", async () => {

@@ -1,7 +1,7 @@
 import type { Outage, UpstreamName, UpstreamState } from "./outages";
 
 /**
- * Tracks whether Twitch, VODVOD and TwitchTracker are answering, from the calls the app makes anyway
+ * Tracks whether Twitch and VODVOD are answering, from the calls the app makes anyway
  * (no extra probing). After repeated failures a short "circuit" stops further attempts so a dead
  * service doesn't slow every request, then lets one through to see whether it recovered.
  */
@@ -18,14 +18,13 @@ export const CIRCUIT_COOLDOWN_MS = 60_000;
 /** A failure this old with no newer attempt is forgotten; the next real call re-learns the state */
 export const FAILURE_EXPIRY_MS = 10 * 60_000;
 
-const NAMES: UpstreamName[] = ["twitch", "vodvod", "twitchtracker"];
+const NAMES: UpstreamName[] = ["twitch", "vodvod"];
 
 // Shared across hot reloads
 const g = globalThis as { __upstreamHealth?: Record<UpstreamName, Health> };
 const store = (g.__upstreamHealth ??= {
   twitch: blank(),
   vodvod: blank(),
-  twitchtracker: blank(),
 });
 
 function blank(): Health {
@@ -80,11 +79,6 @@ const COPY: Record<UpstreamName, { label: string; down: string; degraded: string
     label: "VODVOD",
     down: "VODVOD is unreachable, so some broadcasts may be missing from your feed.",
     degraded: "VODVOD is responding unreliably; some broadcasts may be missing.",
-  },
-  twitchtracker: {
-    label: "TwitchTracker",
-    down: "TwitchTracker is unreachable, so stream links and title updates are limited.",
-    degraded: "TwitchTracker is responding unreliably; stream links and title updates may be limited.",
   },
 };
 

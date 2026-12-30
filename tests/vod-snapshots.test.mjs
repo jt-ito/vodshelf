@@ -1,14 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createClient } from "@libsql/client";
-import { getSnapshot, pruneSnapshots, VOD_SNAPSHOTS_DDL } from "../lib/twitch/vod-snapshots.ts";
+import { createDb } from "../lib/db/index.ts";
+import { getSnapshot, pruneSnapshots } from "../lib/twitch/vod-snapshots.ts";
 
 const FRESH = 1000;
 const MAX_STALE = 100_000;
 
+const db = createDb("memory:");
+
 async function setup() {
-  const db = createClient({ url: ":memory:" });
-  await db.execute(VOD_SNAPSHOTS_DDL);
+  await db.execute("DELETE FROM vod_snapshots");
   let t = 1_000_000;
   const opts = { freshMs: FRESH, maxStaleMs: MAX_STALE, now: () => t };
   return { db, opts, advance: (ms) => (t += ms) };

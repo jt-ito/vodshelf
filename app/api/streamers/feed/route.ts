@@ -4,14 +4,14 @@ import { getDb } from "@/lib/db";
 import { getChannelVods, getSubOnlyVodMeta, getLiveStreams } from "@/lib/twitch/gql";
 import { getChannelUnlistedStreams } from "@/lib/twitch/unlisted";
 import { extractStreamId } from "@/lib/twitch/tracker";
+import { savedTitles, savedTitleFor, latestTitle } from "@/lib/twitch/titles";
 import { handleApiError, rateLimitExceededResponse } from "@/lib/security/errors";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import { getWatchStatusMapForUser } from "@/lib/watch/merge";
 import { getSnapshot, peekSnapshot } from "@/lib/twitch/vod-snapshots";
-import { getOutages, getUpstreamState } from "@/lib/twitch/upstream-health";
+import { getOutages } from "@/lib/twitch/upstream-health";
 
 import { isSameBroadcast } from "@/lib/twitch/broadcast";
-import { getTwitchTrackerStreams, matchTwitchTrackerStream } from "@/lib/twitch/tracker-resolver";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +28,7 @@ async function buildStreamerVods(
 ): Promise<any[]> {
   // When an optional source is down, keep what the previous snapshot already knew instead of losing it
   let unlistedOutage = false;
-  const [vodData, unlistedStreams, ttStreams] = await Promise.all([
+  const [vodData, unlistedStreams] = await Promise.all([
     getChannelVods(login, { first: 30, broadcastType: "ARCHIVE" }),
     getChannelUnlistedStreams(login, {
       streamerDisplayName: displayName,
@@ -37,27 +37,22 @@ async function buildStreamerVods(
       unlistedOutage = true;
       return [];
     }),
-    getTwitchTrackerStreams(login).catch(() => []),
   ]);
   const previousById = new Map<string, any>((previous || []).map((v) => [String(v.id), v]));
-  const trackerOutage = ttStreams.length === 0 && getUpstreamState("twitchtracker") !== "ok";
-
+  // Stream ids resolved on an earlier build stay with the broadcast
+  const carryOver = (item: any) => {
+    const old = previousById.get(String(item.id));
+    for (const k of ["streamId", "twitchTrackerStreamId", "trackerUrl"]) {
+      if (old?.[k] && !item[k]) item[k] = old[k];
+    }
+  };
   const publicVideos = vodData.videos || [];
   const seenStreamIds = new Set<string>();
 
   // Extract stream ID from public VODs, resolving seekPreviewsURL for processing VODs
   await Promise.all(
     publicVideos.map(async (pv) => {
-      if (trackerOutage) {
-        // TwitchTracker is down: carry over the stream links it gave us last time
-        const old = previousById.get(String(pv.id));
-        if (old) {
-          for (const k of ["streamId", "twitchTrackerStreamId", "trackerUrl"]) {
-            if (old[k] && !(pv as any)[k]) (pv as any)[k] = old[k];
-          }
-          if (old.streamId) seenStreamIds.add(String(old.streamId));
-        }
-      }
+      carryOver(pv);
       let sid = extractStreamId(pv);
       if (!sid && pv.id) {
         try {
@@ -69,21 +64,11 @@ async function buildStreamerVods(
         } catch {}
       }
 
-      const ttMatch = matchTwitchTrackerStream(ttStreams, pv);
-      const finalSid = ttMatch?.streamId || sid;
-
-      if (finalSid) {
-        (pv as any).streamId = finalSid;
-        seenStreamIds.add(finalSid);
-      }
       if (sid) {
+        (pv as any).streamId = sid;
         seenStreamIds.add(sid);
-      }
-      if (ttMatch?.streamId) {
-        (pv as any).twitchTrackerStreamId = ttMatch.streamId;
-        (pv as any).trackerUrl = `https://twitchtracker.com/${encodeURIComponent(login)}/streams/${encodeURIComponent(
-          ttMatch.streamId
-        )}`;
+      } else if ((pv as any).streamId) {
+        seenStreamIds.add(String((pv as any).streamId));
       }
     })
   );
@@ -104,17 +89,7 @@ async function buildStreamerVods(
     return true;
   });
 
-  // Match unlisted streams with TwitchTracker if available
-  uniqueUnlisted.forEach((uv) => {
-    const ttMatch = matchTwitchTrackerStream(ttStreams, uv);
-    if (ttMatch?.streamId) {
-      (uv as any).streamId = ttMatch.streamId;
-      (uv as any).twitchTrackerStreamId = ttMatch.streamId;
-      (uv as any).trackerUrl = `https://twitchtracker.com/${encodeURIComponent(login)}/streams/${encodeURIComponent(
-        ttMatch.streamId
-      )}`;
-    }
-  });
+  uniqueUnlisted.forEach(carryOver);
 
   return [...publicVideos, ...uniqueUnlisted];
 }
@@ -178,7 +153,7 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // Each streamer's VOD list comes from the SQLite snapshot (instant); refreshes run in the background
+    // Each streamer's VOD list comes from the saved snapshot (instant); refreshes run in the background
     const snapshotPromises = pinnedResult.rows.map(async (row) => {
       const login = row.streamer_login as string;
       const displayName = (row.streamer_display_name as string) || login;
@@ -286,6 +261,9 @@ export async function GET(req: NextRequest) {
     const vodIds = allVideos.map((v) => v.id);
     const watchMap = await getWatchStatusMapForUser(user.id, vodIds);
 
+    // Read after the live check above, which saves whatever title is on right now
+    const titles = await savedTitles(logins);
+
     const feedWithStatus = allVideos.map((v) => {
       const status = watchMap[v.id] || {
         isWatched: false,
@@ -325,6 +303,12 @@ export async function GET(req: NextRequest) {
 
       return {
         ...v,
+        // While the broadcast is on, the live stream's own title is the freshest there is
+        title: latestTitle(
+          v.title,
+          savedTitleFor(titles.filter((t) => t.login === loginLower), v),
+          isLive ? liveInfo?.title : null
+        ),
         isLive,
         isStreamerLive,
         isFavoriteCategory,

@@ -139,8 +139,13 @@ export async function POST(req: NextRequest) {
 
         await db.execute({
           sql: `
-            INSERT OR REPLACE INTO bookmarks (id, user_id, vod_id, streamer_login, timestamp_seconds, note, created_at)
+            INSERT INTO bookmarks (id, user_id, vod_id, streamer_login, timestamp_seconds, note, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              streamer_login = excluded.streamer_login,
+              note = excluded.note,
+              created_at = excluded.created_at
+            WHERE bookmarks.user_id = excluded.user_id
           `,
           args: [id, currentUser.id, vodId, streamerLogin, timestampSeconds, note, createdAt],
         });
@@ -159,8 +164,9 @@ export async function POST(req: NextRequest) {
 
         await db.execute({
           sql: `
-            INSERT OR IGNORE INTO vod_tags (id, user_id, vod_id, tag, created_at)
+            INSERT INTO vod_tags (id, user_id, vod_id, tag, created_at)
             VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT DO NOTHING
           `,
           args: [id, currentUser.id, vodId, cleanTag, new Date().toISOString()],
         });

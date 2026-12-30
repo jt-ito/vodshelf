@@ -1,18 +1,10 @@
-import type { Client } from "@libsql/client";
+import type { Db } from "@/lib/db";
 
 /**
  * Persistent stale-while-revalidate snapshots of expensive upstream data (public data, shared by users).
- * A request is answered from SQLite immediately; when the snapshot is older than `freshMs` a refresh
+ * A request is answered from the database immediately; when the snapshot is older than `freshMs` a refresh
  * runs in the background. A failed refresh never overwrites a good snapshot.
  */
-export const VOD_SNAPSHOTS_DDL = `
-  CREATE TABLE IF NOT EXISTS vod_snapshots (
-    key TEXT PRIMARY KEY,
-    payload TEXT NOT NULL,
-    fetched_at INTEGER NOT NULL
-  )
-`;
-
 export interface SnapshotOptions {
   /** Younger than this: served as-is, no upstream call */
   freshMs: number;
@@ -36,7 +28,7 @@ export interface SnapshotResult<T> {
 const g = globalThis as { __vodSnapshotInflight?: Map<string, Promise<unknown>> };
 const inflight = (g.__vodSnapshotInflight ??= new Map<string, Promise<unknown>>());
 
-async function readSnapshot<T>(db: Client, key: string): Promise<{ data: T; fetchedAt: number } | null> {
+async function readSnapshot<T>(db: Db, key: string): Promise<{ data: T; fetchedAt: number } | null> {
   const res = await db.execute({
     sql: "SELECT payload, fetched_at FROM vod_snapshots WHERE key = ?",
     args: [key],
@@ -51,7 +43,7 @@ async function readSnapshot<T>(db: Client, key: string): Promise<{ data: T; fetc
 }
 
 function rebuild<T>(
-  db: Client,
+  db: Db,
   key: string,
   build: (previous: T | null) => Promise<T>,
   clock: () => number,
@@ -79,7 +71,7 @@ function rebuild<T>(
 }
 
 export async function getSnapshot<T>(
-  db: Client,
+  db: Db,
   key: string,
   /** Receives the previous snapshot (or null) so a partial upstream outage can keep what was already known */
   build: (previous: T | null) => Promise<T>,
@@ -108,11 +100,11 @@ export async function getSnapshot<T>(
 }
 
 /** Reads the saved copy without ever triggering a refresh (null when there is none). */
-export async function peekSnapshot<T>(db: Client, key: string): Promise<{ data: T; fetchedAt: number } | null> {
+export async function peekSnapshot<T>(db: Db, key: string): Promise<{ data: T; fetchedAt: number } | null> {
   return readSnapshot<T>(db, key);
 }
 
 /** Drops snapshots nobody has read-through recently (e.g. creators that were unpinned). */
-export async function pruneSnapshots(db: Client, olderThanMs: number, now = Date.now()): Promise<void> {
+export async function pruneSnapshots(db: Db, olderThanMs: number, now = Date.now()): Promise<void> {
   await db.execute({ sql: "DELETE FROM vod_snapshots WHERE fetched_at < ?", args: [now - olderThanMs] });
 }

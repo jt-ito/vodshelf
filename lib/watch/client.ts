@@ -1,9 +1,20 @@
+import { patchFeedCache } from "@/lib/watch/feed-cache";
+
 export interface SaveWatchPayload {
   vodId: string;
   streamerLogin: string;
   isWatched: boolean;
   progressSeconds: number;
   totalSeconds: number;
+}
+
+/** Mirrors a confirmed save into the saved feed so reopening the site doesn't flash the old state. */
+function cacheWatch(match: (v: any) => boolean, isWatched: boolean, progress: (v: any) => number) {
+  patchFeedCache((v) =>
+    match(v)
+      ? { ...v, watchStatus: { ...(v.watchStatus || {}), isWatched, progressSeconds: isWatched ? progress(v) : 0 } }
+      : v
+  );
 }
 
 export const SESSION_EXPIRED_EVENT = "twitch_session_expired";
@@ -46,6 +57,7 @@ export async function saveWatchStatus(payload: SaveWatchPayload): Promise<string
   const { error, data } = await postWatch("/api/watch/progress", payload);
   if (error) return error;
   if (!data || data.isWatched !== payload.isWatched) return "Watch status was not saved. Please try again.";
+  cacheWatch((v) => String(v.id) === String(payload.vodId), payload.isWatched, () => payload.progressSeconds);
   return null;
 }
 
@@ -62,6 +74,8 @@ export async function saveBulkWatch(
   if (!data || data.isWatched !== isWatched || !(data.updatedCount > 0)) {
     return "Watch status was not saved. Please try again.";
   }
+  const byId = new Map(items.map((i) => [String(i.vodId), i.totalSeconds]));
+  cacheWatch((v) => byId.has(String(v.id)), isWatched, (v) => byId.get(String(v.id)) ?? v.lengthSeconds ?? 0);
   return null;
 }
 
@@ -83,5 +97,11 @@ export async function saveStreamerBulkWatch(
   if (!data || data.isWatched !== true || typeof data.updatedCount !== "number") {
     return { error: "Watch status was not saved. Please try again.", updatedCount: 0 };
   }
+  const cutoff = before ? new Date(before).getTime() : Infinity;
+  cacheWatch(
+    (v) => v.owner?.login?.toLowerCase() === streamerLogin.toLowerCase() && new Date(v.createdAt || 0).getTime() < cutoff,
+    true,
+    (v) => v.lengthSeconds ?? 0
+  );
   return { error: null, updatedCount: data.updatedCount };
 }

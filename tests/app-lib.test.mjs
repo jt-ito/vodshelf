@@ -66,11 +66,11 @@ test("logger.error records error name and message", () => {
 // ------------------------------------------------------------------ database
 test("the schema has every table and the uniqueness rules the app relies on", async () => {
   getDb();
-  const tables = (await db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")).rows.map((r) => r.name);
-  for (const t of ["users", "pinned_streamers", "watch_status", "favorite_categories", "bookmarks", "vod_tags", "schema_migrations", "vod_snapshots"]) {
+  const tables = (await db.execute("SELECT tablename AS name FROM pg_tables")).rows.map((r) => r.name);
+  for (const t of ["users", "pinned_streamers", "watch_status", "favorite_categories", "bookmarks", "vod_tags", "schema_migrations", "vod_snapshots", "stream_titles"]) {
     assert.ok(tables.includes(t), t);
   }
-  const indexes = (await db.execute("SELECT name FROM sqlite_master WHERE type = 'index'")).rows.map((r) => r.name);
+  const indexes = (await db.execute("SELECT indexname AS name FROM pg_indexes")).rows.map((r) => r.name);
   for (const i of ["idx_pinned_user", "idx_watch_user_vod", "idx_watch_user_streamer", "idx_fav_categories_user", "idx_bookmarks_user_vod", "idx_vod_tags_user"]) {
     assert.ok(indexes.includes(i), i);
   }

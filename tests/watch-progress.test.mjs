@@ -1,19 +1,13 @@
 // Run with: npm test  (Node's built-in test runner; Node strips the TypeScript types on import)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createClient } from "@libsql/client";
+import { createDb } from "../lib/db/index.ts";
 import { upsertWatchStatus } from "../lib/watch/upsert.ts";
 
+const shared = createDb("memory:");
 async function freshDb() {
-  const db = createClient({ url: ":memory:" });
-  await db.execute(`
-    CREATE TABLE watch_status (
-      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, vod_id TEXT NOT NULL, stream_id TEXT,
-      streamer_login TEXT NOT NULL, is_watched INTEGER DEFAULT 0, progress_seconds INTEGER DEFAULT 0,
-      total_seconds INTEGER DEFAULT 0, last_watched_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE(user_id, vod_id)
-    )`);
-  return db;
+  await shared.execute("DELETE FROM watch_status");
+  return shared;
 }
 
 const base = { userId: "u1", vodId: "v1", streamerLogin: "streamer", totalSeconds: 100 };

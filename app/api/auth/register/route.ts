@@ -89,7 +89,7 @@ export async function POST(req: NextRequest) {
     return response;
   } catch (err: any) {
     // Gracefully catch database-level unique constraint collision from race conditions
-    if (err?.message?.includes("UNIQUE") || err?.code === "SQLITE_CONSTRAINT") {
+    if (err?.code === "23505") { // Postgres unique_violation
       return NextResponse.json(
         { error: "Username is already taken" },
         { status: 409 }

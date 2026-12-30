@@ -8,7 +8,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { getWatchStatusMapForUser, type WatchStatusInfo } from "@/lib/watch/merge";
 import { serverCache } from "@/lib/cache/ttl-cache";
 import { extractStreamId } from "@/lib/twitch/tracker";
-import { getTwitchTrackerStreams, matchTwitchTrackerStream } from "@/lib/twitch/tracker-resolver";
+import { savedTitles, savedTitleFor, latestTitle } from "@/lib/twitch/titles";
 import { isCircuitOpen, reportUpstreamFailure, reportUpstreamSuccess } from "@/lib/twitch/upstream-health";
 import { vodvodAvailability, type Availability } from "@/lib/twitch/availability";
 import { isSameBroadcast } from "@/lib/twitch/broadcast";
@@ -19,8 +19,6 @@ export interface RecoveredStreamItem {
   id: string;
   streamId: string;
   vodId?: string;
-  twitchTrackerStreamId?: string;
-  trackerUrl?: string;
   title: string;
   streamerLogin: string;
   startTime: string;
@@ -64,9 +62,9 @@ export async function GET(
       async () => {
         const resultStreams: RecoveredStreamItem[] = [];
 
-        // Fetch indexer records, Twitch public VODs, and TwitchTracker stream records concurrently
+        // Fetch indexer records, Twitch public VODs and saved titles concurrently
         let twitchFailed = false;
-        const [indexerRes, gqlVodsRes, ttStreams] = await Promise.all([
+        const [indexerRes, gqlVodsRes, titles] = await Promise.all([
           isCircuitOpen("vodvod")
             ? Promise.resolve(null)
             : fetch(`https://api.vodvod.top/channels/@${cleanLogin}`, {
@@ -80,7 +78,7 @@ export async function GET(
             twitchFailed = true;
             return { videos: [] };
           }),
-          getTwitchTrackerStreams(cleanLogin).catch(() => []),
+          savedTitles([cleanLogin]),
         ]);
 
         // VODVOD health: 404 just means "not indexed"; 5xx, rate limiting and network failures are outages
@@ -100,11 +98,9 @@ export async function GET(
 
         const publicVods = (gqlVodsRes?.videos || []).map((v) => {
           const extractedSid = extractStreamId(v);
-          const ttMatch = matchTwitchTrackerStream(ttStreams, v);
           return {
             ...v,
             extractedStreamId: extractedSid,
-            ttMatch,
           };
         });
 
@@ -149,19 +145,7 @@ export async function GET(
             coveredVodIds.add(matchedVod.id);
           }
 
-          // Match against TwitchTracker streams
-          const ttMatch =
-            matchedVod?.ttMatch ||
-            matchTwitchTrackerStream(ttStreams, {
-              title,
-              startTime,
-              streamId: rawStreamId,
-            });
-
-          const finalStreamId = ttMatch?.streamId || matchedVod?.extractedStreamId || rawStreamId;
-          const trackerUrl = ttMatch
-            ? `https://twitchtracker.com/${encodeURIComponent(cleanLogin)}/streams/${encodeURIComponent(ttMatch.streamId)}`
-            : undefined;
+          const finalStreamId = matchedVod?.extractedStreamId || rawStreamId;
 
           // If a stream exists in Twitch's public VOD archive, it is definitively NOT unlisted/privated
           const isActuallyUnlisted = matchedVod ? false : !isPublicInIndexer;
@@ -170,9 +154,7 @@ export async function GET(
             id: matchedVod?.id || meta.ID || finalStreamId,
             streamId: finalStreamId,
             vodId: matchedVod?.id,
-            twitchTrackerStreamId: ttMatch?.streamId,
-            trackerUrl,
-            title,
+            title: latestTitle(title, savedTitleFor(titles, { streamId: finalStreamId, createdAt: startTime })),
             streamerLogin: cleanLogin,
             startTime,
             durationSeconds: Math.round(meta.HlsDurationSeconds?.Float64 || 0),
@@ -213,18 +195,13 @@ export async function GET(
           if (storageHash) {
             const masterUrl = `https://${domain}/${storageHash}/chunked/index-dvr.m3u8`;
             const proxied = `/api/proxy/m3u8?url=${encodeURIComponent(masterUrl)}`;
-            const finalStreamId = pv.ttMatch?.streamId || pv.extractedStreamId || pv.id;
-            const trackerUrl = pv.ttMatch
-              ? `https://twitchtracker.com/${encodeURIComponent(cleanLogin)}/streams/${encodeURIComponent(pv.ttMatch.streamId)}`
-              : undefined;
+            const finalStreamId = pv.extractedStreamId || pv.id;
 
             resultStreams.push({
               id: pv.id,
               streamId: finalStreamId,
               vodId: pv.id,
-              twitchTrackerStreamId: pv.ttMatch?.streamId,
-              trackerUrl,
-              title: pv.title,
+              title: latestTitle(pv.title, savedTitleFor(titles, { streamId: finalStreamId, createdAt: pv.createdAt })),
               streamerLogin: cleanLogin,
               startTime: pv.createdAt || "",
               durationSeconds: pv.lengthSeconds || 0,

@@ -4,7 +4,6 @@ import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { twitchGqlFetch, getLiveStreams } from "@/lib/twitch/gql";
 import { getChannelUnlistedStreams } from "@/lib/twitch/unlisted";
-import { getTwitchTrackerStreams } from "@/lib/twitch/tracker-resolver";
 import { getUpstreamState, resetUpstreamHealth, reportUpstreamFailure, getOutages } from "@/lib/twitch/upstream-health";
 
 let restore = () => {};
@@ -194,62 +193,5 @@ test("VODVOD: with the circuit open no request is made", async () => {
   for (let i = 0; i < 3; i++) reportUpstreamFailure("vodvod", "x");
   restore = mockFetch(() => []);
   await assert.rejects(getChannelUnlistedStreams(uniq("vv_open")), /currently unreachable/);
-  assert.equal(restore.calls.length, 0);
-});
-
-// ------------------------------------------------------------------ TwitchTracker
-function trackerPage(rows) {
-  const complicator = Object.fromEntries(rows.map((r) => [r.date, { id: r.id, games: [{ id: 1, name: "Chat" }] }]));
-  const b64 = (v) => Buffer.from(JSON.stringify(v)).toString("base64");
-  const meta = `${b64(complicator)}!${b64(["complicator"])}`;
-  const tr = rows.map((r) => `<tr><td data-order="${r.date}">d</td><td class="status x">${r.title}</td></tr>`).join("");
-  return `<html><meta id="ecs" content="${meta}"><table>${tr}</table></html>`;
-}
-
-test("TwitchTracker: its obfuscated stream table is decoded into streams", async () => {
-  const login = uniq("tt_ok");
-  restore = mockFetch(() => new Response(trackerPage([
-    { date: "2026-09-01 10:00", id: 12345678901, title: "First stream" },
-    { date: "2026-09-02 11:30", id: 12345678902, title: "Second <b>stream</b>" },
-  ]), { status: 200 }));
-  const streams = await getTwitchTrackerStreams(login);
-  assert.equal(streams.length, 2);
-  assert.deepEqual(
-    [streams[0].streamId, streams[0].title, streams[0].timestamp, streams[0].games[0].name],
-    ["12345678901", "First stream", Date.UTC(2026, 8, 1, 10, 0), "Chat"]
-  );
-  assert.equal(streams[1].title, "Second stream"); // markup stripped
-  assert.equal(getUpstreamState("twitchtracker"), "ok");
-});
-
-test("TwitchTracker: being blocked yields no streams, is reported, and is not retried for every caller", async () => {
-  const login = uniq("tt_blocked");
-  restore = mockFetch(() => new Response("Just a moment...", { status: 403 }));
-  assert.deepEqual(await getTwitchTrackerStreams(login), []);
-  assert.equal(getUpstreamState("twitchtracker"), "degraded");
-  assert.deepEqual(await getTwitchTrackerStreams(login), []);
-  assert.equal(restore.calls.length, 1, "the failure is cached so the site is not hammered");
-});
-
-test("TwitchTracker: an unexpected page layout counts as a failure", async () => {
-  restore = mockFetch(() => new Response("<html>no data here</html>", { status: 200 }));
-  assert.deepEqual(await getTwitchTrackerStreams(uniq("tt_layout")), []);
-  assert.equal(getUpstreamState("twitchtracker"), "degraded");
-});
-
-test("TwitchTracker: network failures and an open circuit both degrade to an empty list", async () => {
-  restore = mockFetch(() => { throw new Error("ETIMEDOUT"); });
-  assert.deepEqual(await getTwitchTrackerStreams(uniq("tt_net")), []);
-  restore();
-
-  for (let i = 0; i < 3; i++) reportUpstreamFailure("twitchtracker", "x");
-  restore = mockFetch(() => new Response(trackerPage([]), { status: 200 }));
-  assert.deepEqual(await getTwitchTrackerStreams(uniq("tt_open")), []);
-  assert.equal(restore.calls.length, 0);
-});
-
-test("TwitchTracker: invalid logins never reach the network", async () => {
-  restore = mockFetch(() => new Response("", { status: 200 }));
-  assert.deepEqual(await getTwitchTrackerStreams("../../etc"), []);
   assert.equal(restore.calls.length, 0);
 });

@@ -74,13 +74,13 @@ All screenshots use fictional demo data.
 | Framework | Next.js 14 (App Router) |
 | Language | TypeScript |
 | UI | React 18, Tailwind CSS |
-| Database | SQLite via `@libsql/client` |
+| Database | PostgreSQL via `pg` |
 | Auth | Stateless JWT (HS256) with `jose`, bcrypt password hashing |
 | Video | `hls.js` for HLS playback |
 | Icons | `lucide-react` |
 | Data source | Twitch GQL (public, no API keys required) |
 
-The entire app runs as a single Next.js process with an embedded SQLite database (`archive.db`). No external services, no Redis, no Postgres. One `.env.local` file and `npm run dev`.
+The app runs as a single Next.js process backed by a PostgreSQL database. No Redis and no external services to sign up for.
 
 ---
 
@@ -90,6 +90,7 @@ The entire app runs as a single Next.js process with an embedded SQLite database
 
 - Node.js 20+
 - npm
+- PostgreSQL 13+
 
 ### Setup
 
@@ -105,7 +106,14 @@ npm install
 cp .env.example .env.local
 ```
 
-Open `.env.local` and set a strong `JWT_SECRET`:
+Create a database and a user for the app:
+
+```bash
+sudo -u postgres createuser --pwprompt vodshelf
+sudo -u postgres createdb --owner=vodshelf vodshelf
+```
+
+Open `.env.local`, set `DATABASE_URL` to match, and set a strong `JWT_SECRET`:
 
 ```bash
 # Generate a 64-character hex secret
@@ -124,7 +132,18 @@ JWT_SECRET=your_generated_secret_here
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The database is created automatically on first start.
+Open [http://localhost:3000](http://localhost:3000). Tables are created automatically on first start.
+
+### Moving from the SQLite version
+
+With `DATABASE_URL` set and the app stopped, copy your existing data across:
+
+```bash
+npm install
+npm run db:copy            # or: npm run db:copy -- /path/to/archive.db
+```
+
+`archive.db` is only read, never changed. The copy runs in one transaction and is safe to run again.
 
 ### Production
 
@@ -170,7 +189,7 @@ The `Secure` cookie flag and security headers are automatically enabled outside 
 ├── lib/
 │   ├── auth/session.ts      # JWT creation, verification, token versioning
 │   ├── cache/ttl-cache.ts   # In-memory TTL cache with request coalescing
-│   ├── db/index.ts          # SQLite schema & migrations
+│   ├── db/                  # PostgreSQL connection, schema & migrations
 │   ├── logger.ts            # Structured JSON logger with secret redaction
 │   ├── security/
 │   │   ├── errors.ts        # Safe error responses (no leak)
@@ -180,15 +199,16 @@ The `Secure` cookie flag and security headers are automatically enabled outside 
 │       ├── cdn-prober.ts    # Playback manifest resolution
 │       └── gql.ts           # Twitch GQL queries (search, VODs, metadata)
 ├── middleware.ts             # CSRF protection & security headers
-├── archive.db               # SQLite database (auto-created, gitignored)
-└── .env.local               # JWT_SECRET (gitignored)
+├── instrumentation.ts       # Starts the stream title check
+├── scripts/                 # SQLite to PostgreSQL copy
+└── .env.local               # DATABASE_URL, JWT_SECRET (gitignored)
 ```
 
 ---
 
 ## Database
 
-Four tables, all with `user_id` scoping so users can't see each other's data:
+The main tables. User data is scoped by `user_id` so users can't see each other's:
 
 | Table | Purpose |
 |-------|---------|
@@ -196,8 +216,11 @@ Four tables, all with `user_id` scoping so users can't see each other's data:
 | `pinned_streamers` | Creator pins with custom groups, visibility toggle, sort order |
 | `watch_status` | Per-VOD progress (seconds), watched flag, last watched timestamp |
 | `favorite_categories` | Starred game categories for feed prioritization |
+| `stream_titles` | Latest title seen while each broadcast was live (shared, public data) |
 
-The schema auto-migrates on startup — new columns are added with `ALTER TABLE ... ADD COLUMN` wrapped in try/catch so it's safe to run against an existing database.
+The schema auto-migrates on startup from the versioned list in `lib/db/schema.mjs`.
+
+Streamers often retitle mid-stream, so the server checks pinned creators every 5 minutes and saves the current title.
 
 ---
 
@@ -271,6 +294,6 @@ npm test
 ```
 
 Uses Node's built-in test runner (no extra dependencies; needs Node 22.15+ so TypeScript can be imported directly).
-Tests live in `tests/` and run against an in-memory SQLite database with Twitch, VODVOD and TwitchTracker faked,
-so they never touch `archive.db` or the network. Shared helpers (fake requests, test users, fake upstreams)
+Tests live in `tests/` and run against an in-process PostgreSQL (PGlite) with Twitch and VODVOD faked,
+so they need no database server and no network. Shared helpers (fake requests, test users, fake upstreams)
 are in `tests/helpers/`.
