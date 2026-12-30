@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const body = await req.json().catch(() => ({}));
+    const body = await req.json().then((b) => b ?? {}).catch(() => ({}));
     const rawUsername = body.username;
     const rawPassword = body.password;
 

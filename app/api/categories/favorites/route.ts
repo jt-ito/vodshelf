@@ -66,7 +66,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized. Please sign in to favorite categories." }, { status: 401 });
     }
 
-    const body = await req.json().catch(() => ({}));
+    const body = await req.json().then((b) => b ?? {}).catch(() => ({}));
     const catValidation = validateCategoryName(body.categoryName);
 
     if (!catValidation.isValid || !catValidation.value) {

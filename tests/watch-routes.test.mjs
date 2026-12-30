@@ -199,3 +199,11 @@ test("attachWatchStatusToVods defaults unseen VODs to unwatched with their own l
   assert.deepEqual(out[1].watchStatus, { isWatched: false, progressSeconds: 0, totalSeconds: 99 });
   assert.deepEqual(await attachWatchStatusToVods(u.id, []), []);
 });
+
+test("a JSON body of null is a client error, not a crash", async () => {
+  const { cookie } = await createUser();
+  const { POST: bulk } = await import("@/app/api/watch/bulk/route");
+  for (const body of ["null", '{"items":[null]}']) {
+    assert.equal((await bulk(request("/api/watch/bulk", { method: "POST", cookie, body }))).status, 400, body);
+  }
+});

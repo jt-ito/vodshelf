@@ -24,24 +24,19 @@ setInterval(() => {
 /**
  * Extracts the client IP from request headers.
  *
- * IMPORTANT: This trusts X-Forwarded-For and X-Real-IP headers, which are only reliable
- * when the application runs behind a trusted reverse proxy (e.g., Nginx, Cloudflare, Vercel)
- * that strips/overwrites client-supplied forwarding headers. If running without a trusted
- * proxy, attackers can rotate their apparent IP by setting these headers manually.
+ * Only values written by your own proxy can be trusted. Clients can send X-Forwarded-For themselves and
+ * proxies append to it, so only its last entry counts. Behind a CDN that entry is the CDN's address:
+ * set CLIENT_IP_HEADER to the header the CDN overwrites (Cloudflare: cf-connecting-ip).
  */
 export function getClientIp(req: NextRequest): string {
-  let rawIp = "127.0.0.1";
   // Set TRUST_PROXY=false when not behind a trusted reverse proxy so spoofed headers are ignored
-  if (process.env.TRUST_PROXY === "false") return rawIp;
-  const forwarded = req.headers.get("x-forwarded-for");
-  if (forwarded) {
-    rawIp = forwarded.split(",")[0].trim();
-  } else {
-    const realIp = req.headers.get("x-real-ip");
-    if (realIp) {
-      rawIp = realIp.trim();
-    }
-  }
+  if (process.env.TRUST_PROXY === "false") return "127.0.0.1";
+  const named = process.env.CLIENT_IP_HEADER;
+  const rawIp =
+    (named && req.headers.get(named)) ||
+    req.headers.get("x-forwarded-for")?.split(",").pop() ||
+    req.headers.get("x-real-ip") ||
+    "";
   // Sanitize IP to valid IPv4 / IPv6 character set and length to prevent memory abuse
   const cleanIp = rawIp.replace(/[^a-fA-F0-9.:%]/g, "").slice(0, 45);
   return cleanIp || "127.0.0.1";
@@ -53,10 +48,11 @@ export function checkRateLimit(
     prefix: string;
     maxRequests: number;
     windowMs: number;
+    /** Count against this instead of the client IP, e.g. the account being signed in to */
+    id?: string;
   }
 ): { success: boolean; remaining: number; reset: number } {
-  const ip = getClientIp(req);
-  const key = `${options.prefix}:${ip}`;
+  const key = `${options.prefix}:${options.id ?? getClientIp(req)}`;
   const now = Date.now();
 
   const record = rateLimitStore.get(key);

@@ -253,7 +253,7 @@ Rate-limited responses return **HTTP 429** with a `Retry-After` header indicatin
 
 ### Deployment Note
 
-The rate limiter extracts client IPs from `X-Forwarded-For` and `X-Real-IP` headers. These headers are only reliable when the application runs behind a **trusted reverse proxy** (Nginx, Cloudflare, Vercel) that strips or overwrites client-supplied forwarding headers. Without a trusted proxy, these headers can be spoofed.
+The rate limiter extracts client IPs from `X-Forwarded-For` and `X-Real-IP` headers. These headers are only reliable when the application runs behind a **trusted reverse proxy** (Nginx, Cloudflare, Vercel) that strips or overwrites client-supplied forwarding headers. Without a trusted proxy, these headers can be spoofed. Only the last `X-Forwarded-For` entry is used. Behind a CDN, set `CLIENT_IP_HEADER` to the header it overwrites with the visitor's address. Sign-in attempts are also capped per account.
 
 ---
 

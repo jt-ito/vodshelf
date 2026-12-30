@@ -66,3 +66,10 @@ test("behind a proxy the forwarded host is what Origin must match", () => {
 test("only /api/ paths are CSRF-checked", () => {
   assert.ok(passes(middleware(req("/some-page", { method: "POST" }))));
 });
+
+test("an oversized request body is refused", () => {
+  const res = middleware(
+    new NextRequest("http://localhost/api/user/import", { method: "POST", headers: { "content-length": String(30 * 1024 * 1024) } })
+  );
+  assert.equal(res.status, 413);
+});

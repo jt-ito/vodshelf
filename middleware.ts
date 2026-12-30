@@ -21,15 +21,24 @@ const SECURITY_HEADERS: Record<string, string> = {
   "Content-Security-Policy": CSP_POLICY,
 };
 
+const MAX_BODY_BYTES = 20 * 1024 * 1024;
+
 export function middleware(req: NextRequest) {
   const method = req.method.toUpperCase();
   const isStateChanging = ["POST", "PUT", "DELETE", "PATCH"].includes(method);
+
+  // Route handlers read whole bodies into memory and have no size limit of their own.
+  // shortcut: trusts Content-Length (nginx always sends it); count bytes if exposed without a proxy
+  if (isStateChanging && Number(req.headers.get("content-length")) > MAX_BODY_BYTES) {
+    return NextResponse.json({ error: "Request too large" }, { status: 413, headers: SECURITY_HEADERS });
+  }
 
   // Apply CSRF Origin/Referer validation to state-changing API requests
   if (isStateChanging && req.nextUrl.pathname.startsWith("/api/")) {
     const origin = req.headers.get("origin");
     const referer = req.headers.get("referer");
-    const expectedHost = (req.headers.get("x-forwarded-host") || req.headers.get("host") || "").toLowerCase();
+    const forwardedHost = process.env.TRUST_PROXY === "false" ? null : req.headers.get("x-forwarded-host");
+    const expectedHost = (forwardedHost || req.headers.get("host") || "").toLowerCase();
 
     if (origin) {
       try {

@@ -118,7 +118,7 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const body = await req.json().catch(() => ({}));
+    const body = await req.json().then((b) => b ?? {}).catch(() => ({}));
     const updates: string[] = [];
     const args: any[] = [];
 

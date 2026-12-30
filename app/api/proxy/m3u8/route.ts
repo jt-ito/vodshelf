@@ -27,6 +27,26 @@ function isHostAllowed(hostname: string): boolean {
   );
 }
 
+// A real VOD playlist is a few MB at most; an endless one must not exhaust memory
+const MAX_PLAYLIST_BYTES = 20 * 1024 * 1024;
+
+async function readPlaylist(response: Response): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = response.body?.getReader();
+  while (reader) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > MAX_PLAYLIST_BYTES) {
+      await reader.cancel();
+      throw new Error("Playlist too large");
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 export async function OPTIONS() {
   return new NextResponse(null, {
     status: 204,
@@ -116,7 +136,7 @@ export async function GET(req: NextRequest) {
       contentType.includes("text/plain");
 
     if (isPlaylist) {
-      const originalText = await response.text();
+      const originalText = await readPlaylist(response);
       const baseUrl = targetUrl.substring(0, targetUrl.lastIndexOf("/") + 1);
       const lines = originalText.split(/\r?\n/);
       const rewrittenLines = lines.map((line) => {
@@ -149,10 +169,10 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // Binary media chunk (.ts)
-    const arrayBuffer = await response.arrayBuffer();
+    // Binary media chunk (.ts). Anyone can host a *.cloudfront.net server, so never pass on a type
+    // the browser would run (HTML, SVG) on our own origin. Streamed, so size doesn't cost memory.
     const responseHeaders: HeadersInit = {
-      "Content-Type": contentType || "video/mp2t",
+      "Content-Type": /^(video|audio)\//i.test(contentType) ? contentType : "application/octet-stream",
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
     };
@@ -162,7 +182,7 @@ export async function GET(req: NextRequest) {
       responseHeaders["Content-Range"] = contentRange;
     }
 
-    return new NextResponse(Buffer.from(arrayBuffer), {
+    return new NextResponse(response.body, {
       status: response.status,
       headers: responseHeaders,
     });

@@ -343,7 +343,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const body = await req.json().catch(() => ({}));
+    const body = await req.json().then((b) => b ?? {}).catch(() => ({}));
     const filter = body.filter;
 
     if (!filter || !["all", "unwatched", "unwatched_no_live", "in_progress", "unlisted"].includes(filter)) {

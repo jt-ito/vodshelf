@@ -547,6 +547,7 @@ function HomeContent({
       await fetch("/api/auth/logout", { method: "POST" });
       setCurrentUser(null);
       pinned.clear();
+      setPlaybackQueue([]); // the next person on this browser must not see it
       setActiveView("home");
       try {
         localStorage.removeItem("twitch_cached_user");

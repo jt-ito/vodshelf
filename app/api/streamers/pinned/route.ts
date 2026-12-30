@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json().catch(() => ({}));
+    const body = await req.json().then((b) => b ?? {}).catch(() => ({}));
     const cleanLogin = sanitizeLogin(body.login);
 
     if (!cleanLogin) {
@@ -186,7 +186,7 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const body = await req.json().catch(() => ({}));
+    const body = await req.json().then((b) => b ?? {}).catch(() => ({}));
     const db = getDb();
 
     // 1. Group rename action

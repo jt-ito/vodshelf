@@ -72,7 +72,8 @@ async function memoryDriver(): Promise<Driver> {
 
 const numbered = (sql: string) => {
   let n = 0;
-  return sql.replace(/\?/g, () => `$${++n}`);
+  // Quoted text is skipped. shortcut: a `?` in a comment or Postgres's jsonb ? operator is still counted
+  return sql.replace(/'[^']*'|\?/g, (m) => (m === "?" ? `$${++n}` : m));
 };
 
 /** `url` is a postgres:// connection string, or "memory:" for tests. */

@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized. Please sign in to update watch status." }, { status: 401 });
     }
 
-    const body = await req.json().catch(() => ({}));
+    const body = await req.json().then((b) => b ?? {}).catch(() => ({}));
     const isWatched = body.isWatched !== false; // defaults to true
     const cleanStreamerLogin = sanitizeLogin(body.streamerLogin);
 
@@ -121,9 +121,9 @@ export async function POST(req: NextRequest) {
     // Limit to max 200 items per request
     const sanitizedItems: Array<{ vodId: string; streamerLogin: string; totalSeconds: number }> = [];
     for (const item of rawItems.slice(0, 200)) {
-      const cleanVodId = sanitizeVodId(item.vodId);
-      const cleanLogin = sanitizeLogin(item.streamerLogin);
-      const totalSec = sanitizeNumber(item.totalSeconds, 0, 864000, 0);
+      const cleanVodId = sanitizeVodId(item?.vodId);
+      const cleanLogin = sanitizeLogin(item?.streamerLogin);
+      const totalSec = sanitizeNumber(item?.totalSeconds, 0, 864000, 0);
 
       if (cleanVodId && cleanLogin) {
         sanitizedItems.push({

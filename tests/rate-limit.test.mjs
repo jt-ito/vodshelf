@@ -32,8 +32,8 @@ test("the window resets after windowMs", async () => {
   assert.equal(checkRateLimit(req("10.0.0.4"), opts).success, true);
 });
 
-test("getClientIp uses the first X-Forwarded-For hop, then X-Real-IP, then a default", () => {
-  assert.equal(getClientIp(req("1.2.3.4, 5.6.7.8")), "1.2.3.4");
+test("getClientIp uses the last X-Forwarded-For hop, then X-Real-IP, then a default", () => {
+  assert.equal(getClientIp(req("1.2.3.4, 5.6.7.8")), "5.6.7.8"); // earlier entries are whatever the client sent
   assert.equal(getClientIp(req(null, { "x-real-ip": "9.9.9.9" })), "9.9.9.9");
   assert.equal(getClientIp(req(null)), "127.0.0.1");
 });
@@ -55,4 +55,16 @@ test("TRUST_PROXY=false ignores spoofable forwarding headers", () => {
   } finally {
     process.env.TRUST_PROXY = "true";
   }
+});
+
+test("CLIENT_IP_HEADER wins over forwarded headers, and an id replaces the IP", () => {
+  process.env.CLIENT_IP_HEADER = "cf-connecting-ip";
+  try {
+    assert.equal(getClientIp(req("6.6.6.6", { "cf-connecting-ip": "7.7.7.7" })), "7.7.7.7");
+  } finally {
+    delete process.env.CLIENT_IP_HEADER;
+  }
+  const opts = { prefix: "by_id", id: "someone", maxRequests: 1, windowMs: 60_000 };
+  assert.equal(checkRateLimit(req("1.1.1.1"), opts).success, true);
+  assert.equal(checkRateLimit(req("2.2.2.2"), opts).success, false);
 });

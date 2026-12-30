@@ -145,3 +145,17 @@ test("the proxy is rate limited per client", async () => {
   for (let i = 0; i < 201; i++) last = await GET(request("/api/proxy/m3u8", { ip }));
   assert.equal(last.status, 429);
 });
+
+test("an allowed host cannot make this origin serve a page or script", async () => {
+  for (const type of ["text/html", "image/svg+xml", "application/javascript"]) {
+    restore = mockFetch(() => new Response("<script>alert(1)</script>", { headers: { "content-type": type } }));
+    const res = await proxy("https://attacker.cloudfront.net/x");
+    assert.equal(res.headers.get("content-type"), "application/octet-stream", type);
+    restore();
+  }
+});
+
+test("an oversized playlist is refused", async () => {
+  restore = mockFetch(() => new Response(new Uint8Array(21 * 1024 * 1024)));
+  assert.equal((await proxy(ALLOWED)).status, 502);
+});

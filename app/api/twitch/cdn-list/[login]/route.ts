@@ -112,7 +112,8 @@ export async function GET(
           const meta = item.Metadata || {};
           const rawStreamId = meta.StreamID ? String(meta.StreamID).trim() : "";
           const isPublicInIndexer = meta.Public?.Bool ?? true;
-          const link = item.Link || "";
+          // Only a plain path: anything else could point the link at another host
+          const link = typeof item.Link === "string" && /^\/(?![\/\\])/.test(item.Link) ? item.Link : "";
           const directM3u8 = link ? `https://api.vodvod.top${link}` : "";
           let availability = vodvodAvailability(meta);
           if (!link && availability === "ready") availability = "processing";

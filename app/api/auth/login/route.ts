@@ -8,6 +8,9 @@ import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
+// bcrypt hash (cost 12, as hashPassword) of a discarded random string
+const NO_USER_HASH = "$2a$12$slcCP3DxkAVFlMR/sTw/fO6l5yTegt6i8wPAK5szjHDJImvlI0lSa";
+
 export async function POST(req: NextRequest) {
   // Rate limit: 15 login attempts per 10 minutes
   const rate = checkRateLimit(req, {
@@ -21,7 +24,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const body = await req.json().catch(() => ({}));
+    const body = await req.json().then((b) => b ?? {}).catch(() => ({}));
     const userValidation = validateUsername(body.username);
     const passValidation = validatePassword(body.password);
 
@@ -35,24 +38,23 @@ export async function POST(req: NextRequest) {
     const username = userValidation.value!;
     const password = passValidation.value!;
 
+    // Per account too, so guessing from many addresses (or faked ones) is still capped
+    const perUser = checkRateLimit(req, { prefix: "auth_login_user", id: username, maxRequests: 50, windowMs: 15 * 60 * 1000 });
+    if (!perUser.success) {
+      return rateLimitExceededResponse(perUser.reset);
+    }
+
     const db = getDb();
     const result = await db.execute({
       sql: "SELECT id, username, password_hash, token_version, date_format, mark_watched_on_open_link, mark_watched_on_play, mark_all_watched_scope, feed_filter FROM users WHERE username = ?",
       args: [username],
     });
 
-    if (result.rows.length === 0) {
-      return NextResponse.json(
-        { error: "Invalid username or password" },
-        { status: 401 }
-      );
-    }
-
+    // Unknown names still pay for a bcrypt compare, so response time doesn't reveal which accounts exist
     const userRow = result.rows[0];
-    const passwordHash = userRow.password_hash as string;
-    const isValid = await verifyPassword(password, passwordHash);
+    const isValid = await verifyPassword(password, (userRow?.password_hash as string) ?? NO_USER_HASH);
 
-    if (!isValid) {
+    if (!userRow || !isValid) {
       return NextResponse.json(
         { error: "Invalid username or password" },
         { status: 401 }

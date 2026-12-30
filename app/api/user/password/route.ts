@@ -25,7 +25,7 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const body = await req.json().catch(() => ({}));
+    const body = await req.json().then((b) => b ?? {}).catch(() => ({}));
     const currentPassword = typeof body.currentPassword === "string" ? body.currentPassword : "";
     const rawNewPassword = body.newPassword;
 
